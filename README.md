@@ -23,7 +23,7 @@ flowchart TD
 - **Reboot-proof**: Unlike `socket cgroupv2` rules (which bind to cgroup inodes), `meta skgid` matches persistently across reboots and app restarts.
 - **Upgrade-proof & AppArmor-safe**: `dpkg-divert` wraps `.deb` launch paths (e.g., `/usr/bin/claude-desktop`) so wrappers survive `apt upgrade` while leaving `/usr/lib/...` binaries matching their AppArmor profiles.
 - **No `sg`/`newgrp` dependency**: Ships a tiny ~20-line setgid C helper that preserves Wayland/X11/D-Bus environment variables and works immediately without logging out.
-- **Electron-aware**: `happ-only-electron` pins Chromium proxy + remote DNS (`--host-resolver-rules`) and automatically skips Chromium flags when `ELECTRON_RUN_AS_NODE` is set (so VS Code / Cursor CLI and extension hosts keep working).
+- **Electron-aware**: `happ-only-electron` pins Chromium proxy flags (`--proxy-server="socks5://..."` and `--proxy-bypass-list`), relies on Chromium's remote DNS over SOCKS5 plus the kernel `nftables` DNS block (avoiding `--host-resolver-rules`, which hardened Electron apps like Claude Desktop reject at startup), and automatically skips Chromium flags when `ELECTRON_RUN_AS_NODE` is set (so VS Code / Cursor CLI and extension hosts keep working).
 
 ---
 

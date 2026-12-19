@@ -33,5 +33,4 @@ fi
 exec /usr/local/libexec/happ-only-exec "${TARGET}" \
     --proxy-server="socks5://127.0.0.1:${HAPP_SOCKS_PORT}" \
     --proxy-bypass-list="localhost;127.0.0.1;[::1]" \
-    --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" \
     "$@"
