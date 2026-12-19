@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+
+# Isolated table — never flushes Docker, Tailscale, or UFW rules
+add table inet happ_only_killswitch
+flush table inet happ_only_killswitch
+
+table inet happ_only_killswitch {
+    chain output {
+        type filter hook output priority 0; policy accept;
+        meta skgid "@GROUP@" jump enforce_happ
+    }
+
+    chain enforce_happ {
+        # 1. Allow Happ TUN interfaces (e.g., happ-xray, happ-tun, happ-default-tun)
+        oifname "@IFACE_PATTERN@" accept
+
+        @DNS_BLOCK_RULE@
+
+        # Allow loopback (Happ SOCKS5/HTTP proxy, OAuth callbacks, Electron IPC, local MCP/dev servers)
+        oifname "lo" accept
+
+        # Reject all other outbound IPv4 & IPv6 traffic immediately
+        counter reject with icmpx type admin-prohibited
+    }
+}

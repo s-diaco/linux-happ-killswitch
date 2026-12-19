@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$#" -lt 1 ]]; then
+    echo "Usage: happ-only <command> [args...]" >&2
+    exit 2
+fi
+
+HAPP_SOCKS_PORT="10808"
+HAPP_HTTP_PORT="10809"
+if [[ -r /etc/happ-only.conf ]]; then
+    # shellcheck disable=SC1091
+    source /etc/happ-only.conf
+fi
+
+export HTTP_PROXY="http://127.0.0.1:${HAPP_HTTP_PORT}"
+export HTTPS_PROXY="http://127.0.0.1:${HAPP_HTTP_PORT}"
+export ALL_PROXY="socks5h://127.0.0.1:${HAPP_SOCKS_PORT}"
+export http_proxy="${HTTP_PROXY}"
+export https_proxy="${HTTPS_PROXY}"
+export all_proxy="${ALL_PROXY}"
+export NO_PROXY="localhost,127.0.0.1,::1"
+export no_proxy="${NO_PROXY}"
+
+exec /usr/local/libexec/happ-only-exec "$@"

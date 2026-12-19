@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PKG_NAME="local-happ-only"
+MARKER="# happ-only-wrapper"
+
+usage() {
+    cat >&2 <<USAGE
+Usage:
+  happ-only-wrap [--electron] /abs/path/to/binary
+  happ-only-wrap --unwrap /abs/path/to/binary
+  happ-only-wrap --list
+USAGE
+    exit 2
+}
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "Error: happ-only-wrap must be run as root." >&2
+    exit 1
+fi
+
+if [[ "$#" -lt 1 ]]; then
+    usage
+fi
+
+MODE="wrap"
+WRAPPER_BIN="/usr/local/bin/happ-only"
+BIN=""
+
+while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+        --electron)
+            WRAPPER_BIN="/usr/local/bin/happ-only-electron"
+            shift
+            ;;
+        --unwrap)
+            MODE="unwrap"
+            shift
+            ;;
+        --list)
+            MODE="list"
+            shift
+            ;;
+        -h|--help)
+            usage
+            ;;
+        -*)
+            echo "Unknown option: $1" >&2
+            usage
+            ;;
+        *)
+            if [[ -n "${BIN}" ]]; then
+                echo "Error: unexpected extra argument: $1" >&2
+                usage
+            fi
+            BIN="$1"
+            shift
+            ;;
+    esac
+done
+
+if [[ "${MODE}" == "list" ]]; then
+    dpkg-divert --list | grep "by ${PKG_NAME}$" || true
+    exit 0
+fi
+
+if [[ -z "${BIN}" ]]; then
+    usage
+fi
+
+if [[ "${BIN}" != /* ]]; then
+    echo "Error: binary path must be absolute: ${BIN}" >&2
+    exit 1
+fi
+
+ORIG="${BIN}.happ-orig"
+
+is_diverted() {
+    local target="$1"
+    dpkg-divert --list "${target}" | grep -qF "diversion of ${target} to ${target}.happ-orig by ${PKG_NAME}"
+}
+
+is_wrapper() {
+    local target="$1"
+    [[ -f "${target}" && ! -L "${target}" ]] && head -n 5 "${target}" | grep -qF "${MARKER}"
+}
+
+if [[ "${MODE}" == "unwrap" ]]; then
+    if ! is_diverted "${BIN}"; then
+        echo "Error: no ${PKG_NAME} diversion found for ${BIN}." >&2
+        exit 1
+    fi
+    if [[ -e "${BIN}" || -L "${BIN}" ]]; then
+        if ! is_wrapper "${BIN}"; then
+            echo "Error: ${BIN} does not look like a happ-only wrapper; refusing to delete." >&2
+            exit 1
+        fi
+        rm -f "${BIN}"
+    fi
+    dpkg-divert --package "${PKG_NAME}" --remove --rename "${BIN}"
+    echo "Unwrapped ${BIN}"
+    exit 0
+fi
+
+# Wrap mode
+if is_diverted "${BIN}"; then
+    echo "Already diverted: ${BIN} -> ${ORIG} (updating wrapper to ${WRAPPER_BIN})"
+else
+    if [[ ! -e "${BIN}" && ! -L "${BIN}" ]]; then
+        echo "Error: binary does not exist: ${BIN}" >&2
+        exit 1
+    fi
+    if is_wrapper "${BIN}"; then
+        echo "Error: ${BIN} is already a happ-only wrapper without a dpkg-divert entry." >&2
+        exit 1
+    fi
+    dpkg-divert --package "${PKG_NAME}" --add --rename --divert "${ORIG}" "${BIN}"
+fi
+
+cat > "${BIN}" <<WRAP
+#!/usr/bin/env bash
+${MARKER}
+exec ${WRAPPER_BIN} "${ORIG}" "\$@"
+WRAP
+chown root:root "${BIN}"
+chmod 0755 "${BIN}"
+echo "Wrapped ${BIN} -> ${ORIG} via ${WRAPPER_BIN}"

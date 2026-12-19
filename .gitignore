@@ -1,0 +1,13 @@
+# Compiled helper binary & object files
+happ-only-exec
+*.o
+
+# Local configuration / secrets
+.env
+config.env
+
+# Editor / OS temp files
+*.swp
+*.swo
+*~
+.DS_Store
