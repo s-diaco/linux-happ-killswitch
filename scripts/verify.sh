@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-HAPP_GROUP="happ-only"
 BLOCK_LOCAL_DNS="1"
 if [[ -r /etc/happ-only.conf ]]; then
     # shellcheck disable=SC1091
     source /etc/happ-only.conf
 fi
 
+EXPECTED_CGROUP="/happonly.slice/happ-only-slice.service"
 PHYS_IFACE=""
 TEST_URL="https://api.anthropic.com/"
 
@@ -63,19 +63,22 @@ fail() {
     FAIL=$((FAIL + 1))
 }
 
-# 1. Systemd service active
-if [[ "$(systemctl is-active happ-only-killswitch.service 2>/dev/null || true)" == "active" ]]; then
-    pass "happ-only-killswitch.service is active"
+# 1. Systemd services active
+if [[ "$(systemctl is-active happ-only-killswitch.service 2>/dev/null || true)" == "active" ]] && \
+   [[ "$(systemctl is-active happ-only-slice.service 2>/dev/null || true)" == "active" ]]; then
+    pass "happ-only-killswitch.service and happ-only-slice.service are active"
 else
-    fail "happ-only-killswitch.service is not active"
+    fail "one or both services inactive (killswitch=$(systemctl is-active happ-only-killswitch.service 2>/dev/null || true), slice=$(systemctl is-active happ-only-slice.service 2>/dev/null || true))"
 fi
 
-# 2. Group inheritance via happ-only
-ID_OUT="$(happ-only id 2>&1 || true)"
-if grep -qE "gid=[0-9]+\(${HAPP_GROUP}\)" <<<"${ID_OUT}"; then
-    pass "happ-only sets primary group to '${HAPP_GROUP}' (${ID_OUT})"
+# 2. Cgroup v2 confinement & preserved primary GID
+CALLER_GID="$(id -g)"
+CGROUP_OUT="$(happ-only cat /proc/self/cgroup 2>&1 || true)"
+CHILD_GID="$(happ-only id -g 2>&1 || true)"
+if grep -qF "${EXPECTED_CGROUP}" <<<"${CGROUP_OUT}" && [[ "${CHILD_GID}" == "${CALLER_GID}" ]]; then
+    pass "happ-only joined ${EXPECTED_CGROUP} with preserved gid=${CHILD_GID}"
 else
-    fail "happ-only did not set primary group to '${HAPP_GROUP}' (got: ${ID_OUT})"
+    fail "cgroup/gid check failed (cgroup='${CGROUP_OUT}', caller_gid='${CALLER_GID}', child_gid='${CHILD_GID}')"
 fi
 
 # 3. Happ HTTP proxy connectivity
@@ -114,6 +117,21 @@ if [[ "${BLOCK_LOCAL_DNS}" == "1" ]]; then
     fi
 else
     echo "[SKIP] Local stub DNS block disabled (BLOCK_LOCAL_DNS=${BLOCK_LOCAL_DNS})"
+fi
+
+# 7. XDG Document / FileTransfer portal compatibility
+if command -v gdbus >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    PORTAL_OUT="$(happ-only gdbus call --session \
+        --dest org.freedesktop.portal.Documents \
+        --object-path /org/freedesktop/portal/documents \
+        --method org.freedesktop.portal.FileTransfer.StartTransfer '{}' 2>&1 || true)"
+    if grep -qE "^\('[^']+',\)$" <<<"${PORTAL_OUT}"; then
+        pass "XDG FileTransfer portal works inside happ-only"
+    else
+        fail "XDG FileTransfer portal failed inside happ-only: ${PORTAL_OUT}"
+    fi
+else
+    echo "[SKIP] No desktop D-Bus session or gdbus available for portal check"
 fi
 
 echo ""

@@ -5,9 +5,14 @@ add table inet happ_only_killswitch
 flush table inet happ_only_killswitch
 
 table inet happ_only_killswitch {
+    # Automatically populated by systemd NFTSet= on happ-only-slice.service
+    set confined_cgroups {
+        type cgroupsv2
+    }
+
     chain output {
         type filter hook output priority 0; policy accept;
-        meta skgid "@GROUP@" jump enforce_happ
+        socket cgroupv2 level 2 @confined_cgroups jump enforce_happ
     }
 
     chain enforce_happ {

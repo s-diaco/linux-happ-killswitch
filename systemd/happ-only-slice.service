@@ -1,0 +1,17 @@
+[Unit]
+Description=Persistent delegated cgroup v2 slice for happ-only confined apps
+After=happ-only-killswitch.service
+Requires=happ-only-killswitch.service
+
+[Service]
+Type=simple
+Slice=happonly.slice
+Delegate=yes
+KillMode=process
+NFTSet=cgroup:inet:happ_only_killswitch:confined_cgroups
+ExecStart=/usr/bin/sleep infinity
+Restart=always
+RestartSec=1s
+
+[Install]
+WantedBy=multi-user.target

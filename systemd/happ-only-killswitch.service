@@ -1,7 +1,7 @@
 [Unit]
-Description=Per-group nftables kill-switch confining happ-only apps to Happ tunnel
+Description=Per-cgroup nftables kill-switch confining happ-only apps to Happ tunnel
 After=network-pre.target
-Before=network.target
+Before=network.target happ-only-slice.service
 
 [Service]
 Type=oneshot
